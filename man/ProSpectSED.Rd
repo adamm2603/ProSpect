@@ -20,7 +20,8 @@ ProSpectSED(SFH = SFHfunc, z = 0.1, tau_birth = 1, tau_screen = 0.3, tau_AGN = 1
   ff_frac_AGN = 0.1, ff_power_AGN = -0.1, sy_power_AGN = -0.8, AGNct = 40, AGNrm = 60,
   AGNan = 30, AGNta = 1, AGNal = 4, AGNbe = -0.5, AGNp = 1, AGNq = 1, Eb = 0, L0 = 2175.8,
   LFWHM = 470, IGMabsorb = 0, Inoue14_LAFcoef = NULL, Inoue14_DLAcoef = NULL,
-  AGN_screen_model = "viewing_angle", AGN_anav = NULL, ...)
+  AGN_screen_model = "viewing_angle", AGN_anav = NULL, add_AGNx = FALSE,
+  AGN_alpha_ox = -1.8, AGN_xray_gamma = 1.8, ...)
 
 ProSpectSEDlike(parm = c(8,9,10,10,0,-0.5,0.2), Data)
 }
@@ -79,6 +80,16 @@ Character scalar; \code{"viewing_angle"} (default), \code{"angle_averaged"}, or 
   }
   \item{AGN_anav}{
 Object; optional. Pass in the angle-averaged AGN template to use when \option{AGN_screen_model} = \code{"angle_averaged"}. Must be one of \code{Fritz_anav} or \code{SKIRTOR_anav}. Providing this avoids reloading the averaged template from disk on each call.
+}
+  \item{add_AGNx}{
+Logical; include an unabsorbed AGN X-ray continuum. The default is \code{FALSE}. For Fritz and SKIRTOR, a separate AGN template at \code{AGNan = 90} supplies the 2500 Angstrom luminosity, before host-galaxy attenuation. The normal AGN spectrum retains the input viewing angle. The reference is a pole-on template,
+not necessarily a pure intrinsic accretion-disc spectrum. The continuum is computed over rest-frame 0.1--30 keV; no X-ray absorption is modelled. When X-rays are enabled, the attenuated AGN contribution is set to zero through the first wavelength-grid point beyond the X-ray range. This prevents interpolation from reintroducing overlap; it does not change the preceding dust-heating calculation.
+}
+  \item{AGN_alpha_ox}{
+Numeric scalar; optical-to-X-ray spectral index between rest-frame 2500 Angstrom and 2 keV, used to normalize the component. The default is \code{-1.8}.
+}
+  \item{AGN_xray_gamma}{
+Numeric scalar; photon index of the X-ray power law, so the photon spectrum is proportional to \eqn{E^{-\Gamma}}. The default is \code{1.8}.
 }
 
   \item{filtout}{
@@ -212,6 +223,11 @@ Data.frame, required; 3/4 columns: filter [band name; photom mode only], cenwave
   \item{Data$photom}{
 Data.frame, required; 4 columns: filter [band name], cenwave [central wavelength, Ang], Ang; spectral mode only], flux [Jy], fluxerr [Jy]. This table should only be provided when \option{Data$mode} = 'both'.
 }
+  \item{Data$xray}{
+Data.frame, optional; one row per X-ray band, with finite numeric columns\code{emin} and \code{emax} (observed-frame keV, with \code{0 < emin < emax}), \code{flux} (integrated band energy flux in erg/s/cm\eqn{^2}), and \code{fluxerr}(positive uncertainty in the same units). Set \code{Data$arglist$add_AGNx = TRUE} and supply an AGN model to use these data. The model flux is the rest-frame \code{AGNx} luminosity integrated over the redshifted band and divided by \eqn{4\pi D_L^2}, where \eqn{D_L} is the luminosity distance. Each band must be fully covered by the model at the current redshift. Supply an explicit positive \code{LumDist_Mpc} if \code{z <= 0}. The observed upper band edge must not exceed \code{30 / (1 + z)} keV.
+
+The X-ray residuals supplement the usual photometric or spectral residuals without changing \code{Data$mode} or the fitting return format. For \code{Data$like = "chisq"}, the degree-of-freedom count includes all residuals when X-ray bands are supplied. A \code{NULL} or zero-row table adds no constraints. Fluxes should correspond to the unabsorbed model; X-ray absorption and upper limits are not modelled.
+}
   \item{Data$mode}{
 Character scalar; the mode of operation. Options are 'photom' or NULL (where the \option{Data$flux} represents broad band photometry); 'spec' (where the \option{Data$flux} represents spectral data),  or 'both' (where the \option{Data$flux} represents spectral data, and \option{Data$photom} represents broad band photometry). Basically this should not be used (left as NULL) when using the most typical broadband photometry mode of fitting data. Setting to 'both' allows us to combine both broadband data with spectral data in a subregion. If using in this mode users need to be careful of the flux calibration in the overlap regime, i.e. if your spectrum covers the r-band and you also provide r-band photometry, is the spectrum when put through \code{\link{photom_flux}} consistent with this. You often see offsets due to aperture corrections, so basically a warning to MAKE SURE YOUR DATA IS INTERNALLY CONSISTENT FIRST.
 }
@@ -294,6 +310,9 @@ If \option{returnall}=TRUE, then we get a list containing:
 \item{StarsUnAtten}{Two column data.frame; Wavelength in Ang (wave), Unattenuated stellar SED luminosity in Lsol / Ang (lum)}
 \item{DustEmit}{Two column data.frame; Wavelength in Ang (wave), Re-emitted stellar dust SED luminosity in Lsol / Ang (lum)}
 \item{AGN}{Two column data.frame; Wavelength in Ang (wave), Attenuated and re-emitted AGN SED luminosity in Lsol / Ang (lum)}
+\item{AGNx}{Two column data.frame for the AGN X-ray component, when modelled;
+rest-frame wavelength in Ang (\code{wave}) and luminosity density in Lsol / Ang
+(\code{lum}).}
 \item{Stars}{List; the full output of the relevant SFH function used. See \code{\link{SFHfunc}}}
 \item{dustmass}{Numeric vector; contains dust mass for the birth cloud, screen, AGN and total in Msol (requires \option{Dale_M2L_func})}
 \item{dustlum}{Numeric vector; contains dust luminosities for the birth cloud, screen, AGN and total in Lsol (requires \option{Dale_M2L_func})}
@@ -311,7 +330,7 @@ The 'optim' output returns just the log-posterior value (LP). \cr
 
 The 'LD' output returns the full structure required for \code{LaplacesDemon} and \code{LaplaceApproximation} and should be set as such when using those optimisers. \cr
 
-The 'check' output return all the outputs for \code{LaplacesDemon} and \code{LaplaceApproximation} but additionally the full output of \code{ProSpectSED} with \option{returnall}=TRUE set as list item 'SEDout', and the input \option{Data} object as list item 'Data'. In the last case of \option{Data$fit}='check' it will be returned with class 'ProSpectSEDlike', which allows you to create a quick diagnostic plot via the \code{plot} method.
+The 'check' output return all the outputs for \code{LaplacesDemon} and \code{LaplaceApproximation} but additionally the full output of \code{ProSpectSED} with \option{returnall}=TRUE set as list item 'SEDout', and the input \option{Data} object as list item 'Data'. If X-ray data are supplied, \code{Xray} contains the band edges in keV and the predicted integrated flux in erg/s/cm\eqn{^2}. In the last case of \option{Data$fit}='check' it will be returned with class 'ProSpectSEDlike', which allows you to create a quick diagnostic plot via the \code{plot} method.
 }
 
 \references{
@@ -361,6 +380,25 @@ legend=c('Total Lum', 'Star Un-Atten', 'Stars Atten', 'Dust Emit', 'AGN'),
 # or easier:
 
 plot(testSED)
+
+\dontrun{
+# Example band fluxes are placeholders, in erg/s/cm^2.
+xray_data = data.frame(emin = c(0.5, 2), emax = c(2, 10),
+                       flux = c(1e-14, 2e-14), fluxerr = c(1e-15, 2e-15))
+fitData = list(
+  flux = data.frame(filter = filters, flux = testSED$Photom,
+                    fluxerr = pmax(abs(testSED$Photom) * 0.1, 1e-8)),
+  xray = xray_data, filtout = filtout, SFH = SFHfunc,
+  speclib = BC03lr, Dale = Dale_NormTot, AGN = AGN_UnOb_Sparse,
+  arglist = list(AGNlum = 1e43, add_AGNx = TRUE),
+  parm.names = c('AGN_alpha_ox', 'AGN_xray_gamma'), like = 'norm'
+)
+xfit = optim(c(-1.8, 1.8), ProSpectSEDlike, Data = fitData)
+fitData$fit = 'check'
+xcheck = ProSpectSEDlike(xfit$par, fitData)
+xcheck$Xray  # Predicted band fluxes
+xcheck$SEDout$AGNx  # Rest-frame X-ray spectrum
+}
 
 #An example of a more physical SFH and ZH:
 
