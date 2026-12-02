@@ -1,3 +1,14 @@
+.plot_AGNx_xlim = function(x, xlim, type) {
+  if (is.null(x$AGNx)) return(xlim)
+  wave = x$AGNx$wave
+  wave = wave[is.finite(wave) & wave > 0]
+  if (!length(wave)) return(xlim)
+  if (type == 'flux' && length(x$z) == 1L && is.finite(x$z) && x$z > 0) {
+    wave = wave * (1 + x$z)
+  }
+  range(c(xlim, wave))
+}
+
 plot.ProSpectSED = function(x,
                             xlim = c(1e3, 1e7),
                             ylim = 'auto',
@@ -8,6 +19,8 @@ plot.ProSpectSED = function(x,
                             lwd_main = 5,
                             lwd_comp = 5,
                             ...) {
+  if (missing(xlim)) xlim = .plot_AGNx_xlim(x, xlim, type)
+
   if (type == 'lum') {
     if (ylim[1] == 'auto') {
       if(!is.null(x$Stars)){
@@ -16,6 +29,18 @@ plot.ProSpectSED = function(x,
       }else{
         ylim = c(quantile(x$FinalLum[, 2], 0.45),
                  max(x$FinalLum[, 2], na.rm = TRUE))
+      }
+      if (!is.null(x$AGNx)) {
+        other_lum = x$FinalLum[, 2] - approx(x$AGNx$wave, x$AGNx$lum,
+          xout = x$FinalLum[, 1], yleft = 0, yright = 0)$y
+        if (!is.null(x$Stars)) other_lum = c(other_lum, x$StarsUnAtten$lum)
+        other_lum = other_lum[is.finite(other_lum) & other_lum > 0]
+        xray_lum = x$AGNx$lum[is.finite(x$AGNx$lum) & x$AGNx$lum > 0]
+        if (length(other_lum)) {
+          ylim = c(min(quantile(other_lum, 0.45), xray_lum), max(other_lum))
+        } else if (length(xray_lum)) {
+          ylim = range(xray_lum)
+        }
       }
     }
     if (ylab[1] == 'auto') {
@@ -71,6 +96,10 @@ plot.ProSpectSED = function(x,
       lines(x$AGN, col = 'purple', lwd = lwd_comp)
     }
 
+    if (!is.null(x$AGNx)) {
+      lines(x$AGNx, col = 'darkorange3', lwd = lwd_comp)
+    }
+
     legend(
       'topright',
       legend = c(
@@ -78,11 +107,14 @@ plot.ProSpectSED = function(x,
         'Star Un-Atten',
         'Stars Atten',
         'Dust Emit',
-        'AGN'
+        'AGN',
+        if (!is.null(x$AGNx)) 'AGN X-ray'
       ),
-      col = c('black', 'blue', 'darkgreen', 'brown', 'purple'),
-      lty = c(1, 2, 1, 1, 1),
-      lwd = c(lwd_main, lwd_comp, lwd_comp, lwd_comp, lwd_comp)
+      col = c('black', 'blue', 'darkgreen', 'brown', 'purple',
+              if (!is.null(x$AGNx)) 'darkorange3'),
+      lty = c(1, 2, 1, 1, 1, if (!is.null(x$AGNx)) 1),
+      lwd = c(lwd_main, lwd_comp, lwd_comp, lwd_comp, lwd_comp,
+              if (!is.null(x$AGNx)) lwd_comp)
     )
 
     if(is.null(x$Stars)){
@@ -148,6 +180,19 @@ plot.ProSpectSED = function(x,
   } else if (type == 'flux') {
     if (ylim[1] == 'auto') {
       ylim = quantile(x$FinalFlux[x$FinalFlux[, 'flux'] > 0, 'flux'], c(0.05, 1))
+      if (!is.null(x$AGNx)) {
+        xray_wave = x$AGNx$wave[is.finite(x$AGNx$wave) & x$AGNx$wave > 0]
+        if (length(x$z) == 1L && is.finite(x$z) && x$z > 0) {
+          xray_wave = xray_wave * (1 + x$z)
+        }
+        if (length(xray_wave)) {
+          xray_range = range(xray_wave)
+          xray_flux = x$FinalFlux[, 'flux'][x$FinalFlux[, 'wave'] >= xray_range[1] &
+                                             x$FinalFlux[, 'wave'] <= xray_range[2]]
+          xray_flux = xray_flux[is.finite(xray_flux) & xray_flux > 0]
+          if (length(xray_flux)) ylim = range(c(ylim, xray_flux))
+        }
+      }
     }
     if (ylab[1] == 'auto') {
       ylab = 'Flux Density (Jansky)'
@@ -178,6 +223,10 @@ plot.ProSpectSED = function(x,
         ...
       )
     }
+    if (!is.null(x$AGNx)) {
+      legend('topleft', legend = 'Total includes AGN X-ray', lty = 1,
+             lwd = lwd_main, col = 'black', cex = 0.75, bty = 'n')
+    }
   } else{
     stop('type argument must be one of lum or flux!')
   }
@@ -191,6 +240,8 @@ plot.ProSpectSEDlike = function(x,
                                 grid = TRUE,
                                 type = 'flux',
                                 ...) {
+  if (missing(xlim)) xlim = .plot_AGNx_xlim(x$SEDout, xlim, type)
+
   if (type == 'flux') {
     if(isTRUE(x$Data$mode == 'spec') | is.null(x$Data$filtout)){
       data_mode = 'spec'
@@ -266,7 +317,8 @@ plot.ProSpectSEDlike = function(x,
                           border = NA)
       }
 
-    legend('topleft', legend = paste('LP =', round(x$LP, 3)))
+    legend(if (is.null(x$SEDout$AGNx)) 'topleft' else 'bottomright',
+           legend = paste('LP =', round(x$LP, 3)))
 
     if(data_mode == 'photom' | data_mode == 'spec'){
       resid = (x$Data$flux[, 'flux'] - photom) / x$Data$flux[, 'fluxerr']
