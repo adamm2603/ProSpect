@@ -21,10 +21,15 @@ xlab='Wavelength (Ang)', ylab='auto', grid=TRUE, type='flux', ...)
 Object of class 'ProSpectSED'.
 }
   \item{xlim}{
-Numeric vector; length 1/2, x limits.
+Numeric vector; wavelength limits in Angstrom. When omitted, the default
+range is expanded to include the AGN X-ray component if present. For flux
+plots the component's wavelengths are redshifted; supplied limits are used
+unchanged.
 }
   \item{ylim}{
 Numeric vector; length 1/2, y limits. Default 'auto' generally chooses a sensible range.
+For luminosity plots with an X-ray component, the automatic upper limit is based
+on the other components, so the X-ray curve may extend above the plot.
 }
   \item{xlab}{
 Character scalar; x label.
@@ -50,6 +55,9 @@ Passed to \code{magplot} or \code{plot}.
 }
 \details{
 A simple plot for quick visualisation of \code{\link{ProSpectSED}} or \code{\link{ProSpectSEDlike}}.
+The luminosity plot draws and labels the AGN X-ray component separately when
+present. The flux plot labels its inclusion in the total spectrum; it does not
+draw a separate X-ray flux curve.
 }
 \value{
 Side effect is to create the plot.
