@@ -142,3 +142,47 @@ SKIRTOR_anav_interp = function(lum = 1e+44, ct = 40, rm = 60, ta = 1, p = 1, q =
   return(data.frame(wave = SKIRTOR_anav$Wave, lum = agn_spectrum))
 
 }
+
+
+
+AGN_xray = function(AGN_SED = NULL, alpha_ox = NULL, L2keV = NULL, gamma = 1.8,
+                    energy_range = c(0.1, 30), n = 1000){
+  if(!is.null(alpha_ox) && !is.null(L2keV)){
+    stop('Supply only one of alpha_ox and L2keV.', call. = FALSE)
+  }
+
+  hc_keV_ang = kNIST2010PlanckConstant * .c_to_mps * 1e7 /
+    NISTunits::kNIST2010electronVoltJouleRelationship
+
+  if(is.null(L2keV)){
+    if(is.null(alpha_ox)) alpha_ox = -1.8
+
+    uv_wave = 2500
+    usable = is.finite(AGN_SED$wave) & is.finite(AGN_SED$lum)
+    sed_wave = AGN_SED$wave[usable]
+    sed_lum = AGN_SED$lum[usable]
+    if(!any(sed_wave <= uv_wave) || !any(sed_wave >= uv_wave)){
+      stop('AGN_SED must cover 2500 Angstrom when L2keV is not supplied.', call. = FALSE)
+    }
+    at_uv = sed_wave == uv_wave
+    lum_uv = if(any(at_uv)) mean(sed_lum[at_uv]) else approx(sed_wave, sed_lum, xout = uv_wave)$y
+    lnu_uv = convert_wave2freq(lum_uv, uv_wave)
+    L2keV = lnu_uv * 10^(alpha_ox / 0.3838)
+  }
+
+  energy = 10^seq(log10(energy_range[2]), log10(energy_range[1]), length.out = n)
+  if(energy_range[1] <= 2 && energy_range[2] >= 2){
+    energy = sort(unique(c(energy, 2)), decreasing = TRUE)
+  }
+  wave = hc_keV_ang / energy
+  # L_nu and L_E have the same power-law slope since E = h * nu.
+  lnu = L2keV * (energy / 2)^(1 - gamma)
+  return(data.frame(wave = wave, lum = convert_freq2wave(lnu, wave)))
+}
+
+.AGN_add_spectrum = function(wave1, flux1, wave2, flux2){
+  wave = sort(unique(c(wave1, wave2)))
+  flux = approx(wave1, flux1, xout = wave, yleft = 0, yright = 0)$y +
+    approx(wave2, flux2, xout = wave, yleft = 0, yright = 0)$y
+  data.frame(wave = wave, flux = flux)
+}
