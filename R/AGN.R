@@ -143,8 +143,6 @@ SKIRTOR_anav_interp = function(lum = 1e+44, ct = 40, rm = 60, ta = 1, p = 1, q =
 
 }
 
-
-
 AGN_xray = function(AGN_SED = NULL, alpha_ox = NULL, L2keV = NULL, gamma = 1.8,
                     energy_range = c(0.1, 30), n = 1000){
   if(!is.null(alpha_ox) && !is.null(L2keV)){
@@ -178,11 +176,4 @@ AGN_xray = function(AGN_SED = NULL, alpha_ox = NULL, L2keV = NULL, gamma = 1.8,
   # L_nu and L_E have the same power-law slope since E = h * nu.
   lnu = L2keV * (energy / 2)^(1 - gamma)
   return(data.frame(wave = wave, lum = convert_freq2wave(lnu, wave)))
-}
-
-.AGN_add_spectrum = function(wave1, flux1, wave2, flux2){
-  wave = sort(unique(c(wave1, wave2)))
-  flux = approx(wave1, flux1, xout = wave, yleft = 0, yright = 0)$y +
-    approx(wave2, flux2, xout = wave, yleft = 0, yright = 0)$y
-  data.frame(wave = wave, flux = flux)
 }
