@@ -485,7 +485,7 @@ ProSpectSED = function(SFH = SFHfunc,
       Xflux = Lum2Flux(AGNx$wave, AGNx$lum, z = z, H0 = H0, OmegaM = OmegaM,
                        OmegaL = OmegaL, ref = ref, LumDist_Mpc = LumDist_Mpc)
       Xflux$flux = convert_wave2freq(Xflux$flux * .cgs_to_jansky, Xflux$wave)
-      Flux = .AGN_add_spectrum(Flux$wave, Flux$flux, Xflux$wave, Xflux$flux)
+      Flux = addspec(Flux$wave, Flux$flux, Xflux$wave, Xflux$flux, extrap = 0)
     }
 
     photom_out = {}
@@ -523,7 +523,7 @@ ProSpectSED = function(SFH = SFHfunc,
       Xflux = Lum2Flux(AGNx$wave, AGNx$lum, z = z, H0 = H0, OmegaM = OmegaM,
                        OmegaL = OmegaL, ref = ref, LumDist_Mpc = LumDist_Mpc)
       Xflux$flux = convert_wave2freq(Xflux$flux * .cgs_to_jansky, Xflux$wave)
-      Flux = .AGN_add_spectrum(Flux$wave, Flux$flux, Xflux$wave, Xflux$flux)
+      Flux = addspec(Flux$wave, Flux$flux, Xflux$wave, Xflux$flux, extrap = 0)
     }
 
     photom_out = Flux
@@ -531,8 +531,8 @@ ProSpectSED = function(SFH = SFHfunc,
     Flux = cbind(wave = Final$wave,
                  flux = Final$lum * .lsol_to_absolute)
     if (!is.null(AGNx)) {
-      Flux = .AGN_add_spectrum(Flux[, 'wave'], Flux[, 'flux'],
-                               AGNx$wave, AGNx$lum * .lsol_to_absolute)
+      Flux = addspec(Flux[, 'wave'], Flux[, 'flux'],
+                     AGNx$wave, AGNx$lum * .lsol_to_absolute, extrap = 0)
     }
     photom_out = photom_flux(Flux, outtype = 'magAB', filters = filtout)
     #photom_out = photom_lum(Final, z=0, outtype = 'magAB', filters = filtout) same as above, but redundant
@@ -542,7 +542,7 @@ ProSpectSED = function(SFH = SFHfunc,
   }
 
   if (!is.null(AGNx)) {
-    Final = .AGN_add_spectrum(Final$wave, Final$lum, AGNx$wave, AGNx$lum)
+    Final = addspec(Final$wave, Final$lum, AGNx$wave, AGNx$lum, extrap = 0)
     colnames(Final)[2] = 'lum'
   }
 
