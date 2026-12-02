@@ -52,6 +52,9 @@ ProSpectSED = function(SFH = SFHfunc,
                           Inoue14_DLAcoef = NULL,
                           AGN_screen_model = 'viewing_angle',
                           AGN_anav = NULL,
+                          add_AGNx = FALSE,
+                          AGN_alpha_ox = -1.8,
+                          AGN_xray_gamma = 1.8,
                           ...) {
   #call = match.call()
 
@@ -171,6 +174,26 @@ ProSpectSED = function(SFH = SFHfunc,
     Final = NULL
   }
 
+  AGNx = NULL
+  if (isTRUE(add_AGNx) && !is.null(AGN) && AGNlum != 0) {
+    if (inherits(AGN, 'Fritz')) {
+      AGN_reference = Fritz_interp(
+        lum = AGNlum, ct = AGNct, al = AGNal, be = AGNbe,
+        ta = AGNta, rm = AGNrm, an = 90, Fritz = AGN
+      )
+    } else if (inherits(AGN, 'SKIRTOR')) {
+      AGN_reference = SKIRTOR_interp(
+        lum = AGNlum, ta = AGNta, p = AGNp, q = AGNq,
+        ct = AGNct, rm = AGNrm, an = 90, SKIRTOR = AGN
+      )
+    } else {
+      AGN_reference = data.frame(wave = AGN$Wave, lum = AGN$Aspec * AGNlum)
+    }
+    AGNx = AGN_xray(AGN_reference, alpha_ox = AGN_alpha_ox,
+                    gamma = AGN_xray_gamma)
+    AGNx$lum = AGNx$lum / .lsol_to_erg
+  }
+
   if (is.null(AGN) | AGNlum == 0) {
     #Final = Final
     AGN = NULL
@@ -278,6 +301,10 @@ ProSpectSED = function(SFH = SFHfunc,
       )
 
       AGN = AGN$final
+      if (!is.null(AGNx) && min(AGN$wave) <= max(AGNx$wave)) {
+        cut = min(findInterval(max(AGNx$wave), AGN$wave) + 1L, nrow(AGN))
+        AGN$flux[seq_len(cut)] = 0
+      }
       if (is.null(Final)) {
         Final = AGN
       } else if (length(Final$flux) == length(AGN$flux)) {
@@ -349,6 +376,10 @@ ProSpectSED = function(SFH = SFHfunc,
       )
 
       AGN = AGN$final
+      if (!is.null(AGNx) && min(AGN$wave) <= max(AGNx$wave)) {
+        cut = min(findInterval(max(AGNx$wave), AGN$wave) + 1L, nrow(AGN))
+        AGN$flux[seq_len(cut)] = 0
+      }
       if (is.null(Final)) {
         Final = AGN
       } else if (length(Final$flux) == length(AGN$flux)) {
@@ -450,6 +481,13 @@ ProSpectSED = function(SFH = SFHfunc,
       Flux$flux = Flux$flux * Inoue14_IGM(Flux$wave, z, Inoue14_LAFcoef, Inoue14_DLAcoef)
     }
 
+    if (!is.null(AGNx)) {
+      Xflux = Lum2Flux(AGNx$wave, AGNx$lum, z = z, H0 = H0, OmegaM = OmegaM,
+                       OmegaL = OmegaL, ref = ref, LumDist_Mpc = LumDist_Mpc)
+      Xflux$flux = convert_wave2freq(Xflux$flux * .cgs_to_jansky, Xflux$wave)
+      Flux = .AGN_add_spectrum(Flux$wave, Flux$flux, Xflux$wave, Xflux$flux)
+    }
+
     photom_out = {}
     for (i in 1:length(filtout)) {
       photom_out = c(photom_out,
@@ -481,15 +519,31 @@ ProSpectSED = function(SFH = SFHfunc,
       Flux$flux = Flux$flux * Inoue14_IGM(Flux$wave, z, Inoue14_LAFcoef, Inoue14_DLAcoef)
     }
 
+    if (!is.null(AGNx)) {
+      Xflux = Lum2Flux(AGNx$wave, AGNx$lum, z = z, H0 = H0, OmegaM = OmegaM,
+                       OmegaL = OmegaL, ref = ref, LumDist_Mpc = LumDist_Mpc)
+      Xflux$flux = convert_wave2freq(Xflux$flux * .cgs_to_jansky, Xflux$wave)
+      Flux = .AGN_add_spectrum(Flux$wave, Flux$flux, Xflux$wave, Xflux$flux)
+    }
+
     photom_out = Flux
   } else if (z <= 0 & !is.null(filtout)) {
     Flux = cbind(wave = Final$wave,
                  flux = Final$lum * .lsol_to_absolute)
+    if (!is.null(AGNx)) {
+      Flux = .AGN_add_spectrum(Flux[, 'wave'], Flux[, 'flux'],
+                               AGNx$wave, AGNx$lum * .lsol_to_absolute)
+    }
     photom_out = photom_flux(Flux, outtype = 'magAB', filters = filtout)
     #photom_out = photom_lum(Final, z=0, outtype = 'magAB', filters = filtout) same as above, but redundant
   } else{
     Flux = NULL
     photom_out = NULL
+  }
+
+  if (!is.null(AGNx)) {
+    Final = .AGN_add_spectrum(Final$wave, Final$lum, AGNx$wave, AGNx$lum)
+    colnames(Final)[2] = 'lum'
   }
 
   if (returnall) {
@@ -533,6 +587,7 @@ ProSpectSED = function(SFH = SFHfunc,
       filtout = filtout,
       cosmo = list(H0=H0, OmegaM=OmegaM, OmegaL=OmegaL)
     )
+    if (!is.null(AGNx)) output$AGNx = AGNx
     class(output) = 'ProSpectSED'
     return(output)
   } else{
@@ -569,7 +624,26 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
     Data$verbose = FALSE
   }
 
-  if (Data$fit == 'optim' | Data$fit == 'cma') {
+  xray = Data[['xray']]
+  n_xray = 0L
+  if (!is.null(xray)) {
+    xray_cols = c('emin', 'emax', 'flux', 'fluxerr')
+    if (!is.data.frame(xray) || !all(xray_cols %in% names(xray)) ||
+        !all(vapply(xray_cols, function(col) {
+          values = xray[[col]]
+          is.numeric(values) && is.null(dim(values)) && all(is.finite(values))
+        }, logical(1)))) {
+      stop('Data$xray must be a data.frame with finite numeric emin, emax, flux and fluxerr columns.', call. = FALSE)
+    }
+    if (any(xray$emin <= 0 | xray$emax <= xray$emin | xray$fluxerr <= 0)) {
+      stop('Data$xray requires 0 < emin < emax and positive fluxerr for every band.', call. = FALSE)
+    }
+    n_xray = nrow(xray)
+  }
+
+  if (n_xray > 0L) {
+    returnall = TRUE #The rest-frame AGNx component is needed for band integration.
+  } else if (Data$fit == 'optim' | Data$fit == 'cma') {
     returnall = FALSE #fastest first!
   } else if (Data$fit == 'check') {
     returnall = TRUE
@@ -748,20 +822,24 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
   }
 
   if (returnall) {
+    sed_args = c(
+      parmlist,
+      list(SFH = Data$SFH),
+      list(speclib = Data$speclib),
+      list(Dale = Data$Dale),
+      list(AGN = Data$AGN),
+      list(filtout = filtout),
+      list(filters = NULL),
+      list(returnall = TRUE),
+      list(Dale_M2L_func = Data$Dale_M2L_func),
+      Data$arglist
+    )
+    if (n_xray > 0L) {
+      sed_args[['returnall']] = TRUE
+    }
     SEDout = ParmOff::ParmOff(
       .func = ProSpectSED,
-      .args = c(
-        parmlist,
-        list(SFH = Data$SFH),
-        list(speclib = Data$speclib),
-        list(Dale = Data$Dale),
-        list(AGN = Data$AGN),
-        list(filtout = filtout),
-        list(filters = NULL),
-        list(returnall = TRUE),
-        list(Dale_M2L_func = Data$Dale_M2L_func),
-        Data$arglist
-      ),
+      .args = sed_args,
       .rem_args = 'scat_scale',
       .return = 'func',
       .check = FALSE
@@ -856,11 +934,66 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
     }
   }
 
+  if (n_xray > 0L) {
+    xray_sed = SEDout[['AGNx']]
+    if (is.null(xray_sed) || nrow(xray_sed) < 2L) {
+      stop('Data$xray requires a modelled AGNx component; enable add_AGNx in Data$arglist.', call. = FALSE)
+    }
+    wave_order = order(xray_sed$wave)
+    wave = xray_sed$wave[wave_order]
+    lum = xray_sed$lum[wave_order]
+
+    z = SEDout$z
+    if (!is.numeric(z) || length(z) != 1L || !is.finite(z) || z <= -1) {
+      stop('Data$xray requires a finite redshift greater than -1.', call. = FALSE)
+    }
+    # Fitted arguments precede fixed ones, as in the SED's ParmOff call.
+    distance = sed_args[['LumDist_Mpc']]
+    if (is.null(distance) && z > 0) {
+      cosmo = c(list(z = z), SEDout$cosmo)
+      if ('ref' %in% names(sed_args)) {
+        cosmo['ref'] = list(sed_args[['ref']])
+      }
+      distance = do.call(celestial::cosdistLumDist, cosmo)
+    }
+    if (!is.numeric(distance) || length(distance) != 1L || !is.finite(distance) || distance <= 0) {
+      stop('Data$xray requires a positive luminosity distance; supply LumDist_Mpc if z <= 0.', call. = FALSE)
+    }
+
+    # Convert observed keV to rest-frame Angstrom; larger energies give shorter wavelengths.
+    hc_keV_ang = kNIST2010PlanckConstant * .c_to_mps * 1e7 /
+      NISTunits::kNIST2010electronVoltJouleRelationship
+    wave_lo = (hc_keV_ang / (1 + z)) / xray$emax
+    wave_hi = (hc_keV_ang / (1 + z)) / xray$emin
+    wave_min = wave[1L]
+    wave_max = wave[length(wave)]
+    tol = 8 * .Machine$double.eps
+    outside = which(wave_lo < wave_min * (1 - tol) | wave_hi > wave_max * (1 + tol) |
+                    wave_hi <= wave_min | wave_lo >= wave_max)
+    if (length(outside)) {
+      stop('Data$xray band(s) ', paste(outside, collapse = ', '),
+           ' extend outside the AGNx wavelength coverage at this redshift.', call. = FALSE)
+    }
+    wave_lo = pmax(wave_lo, wave_min)
+    wave_hi = pmin(wave_hi, wave_max)
+    lum_at = stats::approxfun(wave, lum, ties = 'ordered')
+    band_lum = vapply(seq_len(n_xray), function(i) {
+      inside = wave > wave_lo[i] & wave < wave_hi[i]
+      band_wave = c(wave_lo[i], wave[inside], wave_hi[i])
+      band_density = c(lum_at(wave_lo[i]), lum[inside], lum_at(wave_hi[i]))
+      sum(diff(band_wave) * (band_density[-1L] + band_density[-length(band_density)]) / 2)
+    }, numeric(1))
+    # Integrating over rest wavelengths cancels the flux-density (1 + z) factor.
+    band_flux = band_lum * .lsol_to_erg / (4 * pi * (distance * .mpc_to_cm)^2)
+    cutsig = c(cutsig, (xray$flux - band_flux) / xray$fluxerr)
+  }
+
   if (Data$like == 'norm') {
     LL = sum(dnorm(x = cutsig, mean=0, sd=scat_scale, log = TRUE), na.rm = TRUE)
   } else if (Data$like == 'chisq') {
     LL = dchisq(sum(cutsig ^ 2),
-                df = length(Data$filtout) - length(parm),
+                df = if (n_xray > 0L) length(cutsig) - length(parm) else
+                  length(Data$filtout) - length(parm),
                 log = TRUE)
   } else if (Data$like == 'st') {
     vardata = var(cutsig, na.rm = TRUE)
@@ -921,6 +1054,10 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
       SEDout = SEDout,
       Data = Data
     )
+    if (n_xray > 0L) {
+      output$Xray = data.frame(emin = xray$emin, emax = xray$emax,
+                               flux = band_flux)
+    }
     class(output) = 'ProSpectSEDlike'
     return(output)
   } else{
