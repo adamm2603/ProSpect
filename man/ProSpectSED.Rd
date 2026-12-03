@@ -21,7 +21,8 @@ ProSpectSED(SFH = SFHfunc, z = 0.1, tau_birth = 1, tau_screen = 0.3, tau_AGN = 1
   AGNan = 30, AGNta = 1, AGNal = 4, AGNbe = -0.5, AGNp = 1, AGNq = 1, Eb = 0, L0 = 2175.8,
   LFWHM = 470, IGMabsorb = 0, Inoue14_LAFcoef = NULL, Inoue14_DLAcoef = NULL,
   AGN_screen_model = "viewing_angle", AGN_anav = NULL, add_AGNx = FALSE,
-  AGN_alpha_ox = -1.8, AGN_xray_gamma = 1.8, ...)
+  AGN_alpha_ox = -1.8, AGN_xray_gamma = 1.8, add_GALx = FALSE,
+gamma_HMXB = 2, gamma_LMXB = 1.56, ...)
 
 ProSpectSEDlike(parm = c(8,9,10,10,0,-0.5,0.2), Data)
 }
@@ -82,14 +83,43 @@ Character scalar; \code{"viewing_angle"} (default), \code{"angle_averaged"}, or 
 Object; optional. Pass in the angle-averaged AGN template to use when \option{AGN_screen_model} = \code{"angle_averaged"}. Must be one of \code{Fritz_anav} or \code{SKIRTOR_anav}. Providing this avoids reloading the averaged template from disk on each call.
 }
   \item{add_AGNx}{
-Logical; include an unabsorbed AGN X-ray continuum. The default is \code{FALSE}. For Fritz and SKIRTOR, a separate AGN template at \code{AGNan = 90} supplies the 2500 Angstrom luminosity, before host-galaxy attenuation. The normal AGN spectrum retains the input viewing angle. The reference is a pole-on template,
-not necessarily a pure intrinsic accretion-disc spectrum. The continuum is computed over rest-frame 0.1--30 keV; no X-ray absorption is modelled. When X-rays are enabled, the attenuated AGN contribution is set to zero through the first wavelength-grid point beyond the X-ray range. This prevents interpolation from reintroducing overlap; it does not change the preceding dust-heating calculation.
+Logical; include an unabsorbed AGN X-ray continuum. The default is \code{FALSE}.
+For Fritz and SKIRTOR, a separate AGN template at \code{AGNan = 90} supplies
+the 2500 Angstrom luminosity, before host-galaxy attenuation. The normal AGN
+spectrum retains the input viewing angle. The reference is a pole-on template,
+not necessarily a pure intrinsic accretion-disc spectrum. The continuum is
+computed over rest-frame 0.1--30 keV; no X-ray absorption is modelled.
+When X-rays are enabled, the attenuated AGN contribution is set to zero through
+the first wavelength-grid point beyond the X-ray range. This prevents interpolation
+from reintroducing overlap; it does not change the preceding dust-heating calculation.
 }
   \item{AGN_alpha_ox}{
-Numeric scalar; optical-to-X-ray spectral index between rest-frame 2500 Angstrom and 2 keV, used to normalize the component. The default is \code{-1.8}.
+Numeric scalar; optical-to-X-ray spectral index between rest-frame 2500 Angstrom
+and 2 keV, used to normalize the component. The default is \code{-1.8}.
 }
   \item{AGN_xray_gamma}{
-Numeric scalar; photon index of the X-ray power law, so the photon spectrum is proportional to \eqn{E^{-\Gamma}}. The default is \code{1.8}.
+Numeric scalar; photon index of the X-ray power law, so the photon spectrum is
+proportional to \eqn{E^{-\Gamma}}. The default is \code{1.8}.
+}
+  \item{add_GALx}{
+Logical; include the combined host HMXB and LMXB X-ray spectra using the
+Yang et al. (2022) relation. Requires \code{SMstar = TRUE} and an SFH with
+age-binned formed mass and metallicity. The 100 Myr SFR is taken from
+\code{Stars$SFRburst}. Metallicity is the formed-mass-weighted mean over the
+last 100 Myr, assuming mass is uniformly distributed within each age bin.
+The LMXB age is the formed-mass-weighted mean stellar age, an approximation to
+the mass-weighted age in the calibration. The unabsorbed spectra are on the
+same rest-frame 0.1--30 keV grid as \code{AGNx}. Default \code{FALSE}. See
+\code{\link{HMXB_SED}} and \code{\link{LMXB_SED}}.
+The stellar mass is taken from \code{Stars$SMstar}; in \code{SFHfunc}, that
+calculation does not necessarily use the same age scaling, age limit or mass
+normalization as the returned age-binned star-formation history.
+}
+  \item{gamma_HMXB}{
+Numeric scalar; photon index for the HMXB spectrum. Default \code{2}.
+}
+  \item{gamma_LMXB}{
+Numeric scalar; photon index for the LMXB spectrum. Default \code{1.56}.
 }
 
   \item{filtout}{
@@ -224,9 +254,24 @@ Data.frame, required; 3/4 columns: filter [band name; photom mode only], cenwave
 Data.frame, required; 4 columns: filter [band name], cenwave [central wavelength, Ang], Ang; spectral mode only], flux [Jy], fluxerr [Jy]. This table should only be provided when \option{Data$mode} = 'both'.
 }
   \item{Data$xray}{
-Data.frame, optional; one row per X-ray band, with finite numeric columns\code{emin} and \code{emax} (observed-frame keV, with \code{0 < emin < emax}), \code{flux} (integrated band energy flux in erg/s/cm\eqn{^2}), and \code{fluxerr}(positive uncertainty in the same units). Set \code{Data$arglist$add_AGNx = TRUE} and supply an AGN model to use these data. The model flux is the rest-frame \code{AGNx} luminosity integrated over the redshifted band and divided by \eqn{4\pi D_L^2}, where \eqn{D_L} is the luminosity distance. Each band must be fully covered by the model at the current redshift. Supply an explicit positive \code{LumDist_Mpc} if \code{z <= 0}. The observed upper band edge must not exceed \code{30 / (1 + z)} keV.
+Data.frame, optional; one row per X-ray band, with finite numeric columns
+\code{emin} and \code{emax} (observed-frame keV, with \code{0 < emin < emax}),
+\code{flux} (integrated band energy flux in erg/s/cm\eqn{^2}), and \code{fluxerr}
+(positive uncertainty in the same units). Enable \code{add_AGNx} with an AGN
+model, \code{add_GALx} with \code{SMstar = TRUE}, or both. The model flux is
+the sum of the enabled rest-frame X-ray components integrated over the
+redshifted band and divided by
+\eqn{4\pi D_L^2}, where \eqn{D_L} is the luminosity distance. Each band must be
+fully covered by the model at the current redshift. Supply an explicit positive
+\code{LumDist_Mpc} if \code{z <= 0}. The observed upper band edge must not
+exceed \code{30 / (1 + z)} keV.
 
-The X-ray residuals supplement the usual photometric or spectral residuals without changing \code{Data$mode} or the fitting return format. For \code{Data$like = "chisq"}, the degree-of-freedom count includes all residuals when X-ray bands are supplied. A \code{NULL} or zero-row table adds no constraints. Fluxes should correspond to the unabsorbed model; X-ray absorption and upper limits are not modelled.
+The X-ray residuals supplement the usual photometric or spectral residuals
+without changing \code{Data$mode} or the fitting return format. For
+\code{Data$like = "chisq"}, the degree-of-freedom count includes all residuals
+when X-ray bands are supplied. A \code{NULL} or zero-row table adds no
+constraints. Fluxes should correspond to the unabsorbed model; X-ray absorption
+and upper limits are not modelled.
 }
   \item{Data$mode}{
 Character scalar; the mode of operation. Options are 'photom' or NULL (where the \option{Data$flux} represents broad band photometry); 'spec' (where the \option{Data$flux} represents spectral data),  or 'both' (where the \option{Data$flux} represents spectral data, and \option{Data$photom} represents broad band photometry). Basically this should not be used (left as NULL) when using the most typical broadband photometry mode of fitting data. Setting to 'both' allows us to combine both broadband data with spectral data in a subregion. If using in this mode users need to be careful of the flux calibration in the overlap regime, i.e. if your spectrum covers the r-band and you also provide r-band photometry, is the spectrum when put through \code{\link{photom_flux}} consistent with this. You often see offsets due to aperture corrections, so basically a warning to MAKE SURE YOUR DATA IS INTERNALLY CONSISTENT FIRST.
@@ -313,6 +358,17 @@ If \option{returnall}=TRUE, then we get a list containing:
 \item{AGNx}{Two column data.frame for the AGN X-ray component, when modelled;
 rest-frame wavelength in Ang (\code{wave}) and luminosity density in Lsol / Ang
 (\code{lum}).}
+\item{GALx}{When \option{add_GALx} is true, a two-column data.frame for the
+combined HMXB and LMXB spectrum: rest-frame wavelength in Ang (\code{wave}) and
+luminosity density in Lsol / Ang (\code{lum}). Both \code{GALx} and \code{AGNx}
+are included in \code{FinalLum} when enabled.}
+\item{GALxInfo}{When \option{add_GALx} is true, a list containing
+\code{LHMXB} and \code{LLMXB} (individual rest-frame 2--10 keV
+luminosities in erg/s), \code{age_Gyr} (formed-mass-weighted stellar age in Gyr), \code{Zrecent} (recent
+formed-mass-weighted metallicity mass fraction), \code{SFR} (100 Myr mean in
+Msol/yr) and \code{SMstar} (stellar mass in Msol). If the recent SFR is zero,
+\code{LHMXB} is zero and \code{Zrecent} is undefined (\code{NA}). If stellar
+mass is zero, \code{LLMXB} is zero and \code{age_Gyr} is undefined (\code{NA}).}
 \item{Stars}{List; the full output of the relevant SFH function used. See \code{\link{SFHfunc}}}
 \item{dustmass}{Numeric vector; contains dust mass for the birth cloud, screen, AGN and total in Msol (requires \option{Dale_M2L_func})}
 \item{dustlum}{Numeric vector; contains dust luminosities for the birth cloud, screen, AGN and total in Lsol (requires \option{Dale_M2L_func})}
@@ -320,7 +376,9 @@ rest-frame wavelength in Ang (\code{wave}) and luminosity density in Lsol / Ang
 \item{z}{Numeric scalar; the input redshift.}
 \item{filtout}{List; the \option{filtout} list used.}
 \item{filters}{List; the \option{filters} list used.}
-\item{cosmo}{List; the input 'H0', 'OmegaM' and 'OmegaL'.}
+\item{cosmo}{List; the input \code{H0}, \code{OmegaM} and \code{OmegaL}. For
+models with X-rays, \code{ref} and \code{LumDist_Mpc} are also included when
+supplied, for plotting the X-ray flux components.}
 
 For \code{ProSpectSEDlike}: \cr
 
@@ -335,6 +393,7 @@ The 'check' output return all the outputs for \code{LaplacesDemon} and \code{Lap
 
 \references{
 Robotham et al, 2020, MNRAS, 495, 905 \cr
+Yang et al, 2022, arXiv:2201.03718 \cr
 Songaila, 2004, AJ, 127, 2598
 }
 
