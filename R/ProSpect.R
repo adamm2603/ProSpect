@@ -55,6 +55,9 @@ ProSpectSED = function(SFH = SFHfunc,
                           add_AGNx = FALSE,
                           AGN_alpha_ox = -1.8,
                           AGN_xray_gamma = 1.8,
+                          add_GALx = FALSE,
+                          gamma_HMXB = 2,
+                          gamma_LMXB = 1.56,
                           ...) {
   #call = match.call()
 
@@ -76,6 +79,19 @@ ProSpectSED = function(SFH = SFHfunc,
     }
   }
 
+  if (isTRUE(add_GALx)) {
+    if (is.null(SFH)) {
+      stop('add_GALx = TRUE requires a stellar population.', call. = FALSE)
+    }
+    if (is.null(speclib)) {
+      stellpop = list(...)$stellpop
+      if (is.null(stellpop)) stellpop = 'BC03lr'
+      speclib_env = new.env()
+      data(list = stellpop, envir = speclib_env)
+      speclib = speclib_env[[stellpop]]
+    }
+  }
+
   if(!is.null(SFH)){
     tau_birth = .interval(tau_birth, 0, 10, reflect = FALSE)
     tau_screen = .interval(tau_screen, 0, 10, reflect = FALSE)
@@ -92,23 +108,42 @@ ProSpectSED = function(SFH = SFHfunc,
   }
 
   if(!is.null(SFH)){
-
-    Stars = SFH(
-      z = z,
-      tau_birth = tau_birth,
-      tau_screen = tau_screen,
-      pow_birth = pow_birth,
-      pow_screen = pow_screen,
-      sparse = sparse,
-      speclib = speclib,
-      filters = NULL,
-      unimax = unimax,
-      agemax = agemax,
-      Eb = Eb,
-      L0 = L0,
-      LFWHM = LFWHM,
-      ...
-    )
+    if (isTRUE(add_GALx)) {
+      sfh_dots = list(...)
+      sfh_dots$SMstar = TRUE
+      Stars = do.call(SFH, c(list(
+        z = z,
+        tau_birth = tau_birth,
+        tau_screen = tau_screen,
+        pow_birth = pow_birth,
+        pow_screen = pow_screen,
+        sparse = sparse,
+        speclib = speclib,
+        filters = NULL,
+        unimax = unimax,
+        agemax = agemax,
+        Eb = Eb,
+        L0 = L0,
+        LFWHM = LFWHM
+      ), sfh_dots))
+    } else {
+      Stars = SFH(
+        z = z,
+        tau_birth = tau_birth,
+        tau_screen = tau_screen,
+        pow_birth = pow_birth,
+        pow_screen = pow_screen,
+        sparse = sparse,
+        speclib = speclib,
+        filters = NULL,
+        unimax = unimax,
+        agemax = agemax,
+        Eb = Eb,
+        L0 = L0,
+        LFWHM = LFWHM,
+        ...
+      )
+    }
 
     if(!isFALSE(Dale)){
       Dust_Birth = Dale_interp(alpha_SF = alpha_SF_birth, Dale = Dale)
@@ -192,6 +227,39 @@ ProSpectSED = function(SFH = SFHfunc,
     AGNx = AGN_xray(AGN_reference, alpha_ox = AGN_alpha_ox,
                     gamma = AGN_xray_gamma)
     AGNx$lum = AGNx$lum / .lsol_to_erg
+  }
+
+  GALx = NULL
+  Xray = AGNx
+  if (isTRUE(add_GALx)) {
+    smstar = Stars$SMstar['TotSMstar']
+    if (length(smstar) != 1L || !is.finite(smstar)) {
+      stop('add_GALx = TRUE requires an available stellar mass from SMstar.', call. = FALSE)
+    }
+    n_age = length(Stars$massvec)
+    if (n_age == 0L || length(Stars$Zvec) != n_age ||
+        length(speclib$AgeBins) < n_age + 1L) {
+      stop('add_GALx = TRUE requires an SFH with age-binned mass and metallicity.', call. = FALSE)
+    }
+    agescale = list(...)$agescale
+    if (is.null(agescale)) agescale = 1
+    agebins = speclib$AgeBins[seq_len(n_age + 1L)] * agescale
+    fraction = pmax(0, pmin(1, (1e8 - agebins[-length(agebins)]) / diff(agebins)))
+    recent_mass = Stars$massvec * fraction
+    hmxb = HMXB_SED(Stars$Zvec, Stars$SFRburst, gamma_HMXB, weights = recent_mass,
+                     wave = if (!is.null(AGNx)) AGNx$wave else NULL)
+    lmxb = LMXB_SED(Stars$agevec, unname(smstar), gamma_LMXB, weights = Stars$massvec,
+                    wave = hmxb$SED$wave)
+    GALx = hmxb$SED
+    GALx$lum = (GALx$lum + lmxb$SED$lum) / .lsol_to_erg
+    GALxInfo = list(LHMXB = hmxb$LHMXB, Zrecent = hmxb$Zrecent,
+                    LLMXB = lmxb$LLMXB, age_Gyr = lmxb$age_Gyr,
+                    SFR = Stars$SFRburst, SMstar = unname(smstar))
+    if (is.null(Xray)) {
+      Xray = GALx
+    } else {
+      Xray$lum = Xray$lum + GALx$lum
+    }
   }
 
   if (is.null(AGN) | AGNlum == 0) {
@@ -481,8 +549,8 @@ ProSpectSED = function(SFH = SFHfunc,
       Flux$flux = Flux$flux * Inoue14_IGM(Flux$wave, z, Inoue14_LAFcoef, Inoue14_DLAcoef)
     }
 
-    if (!is.null(AGNx)) {
-      Xflux = Lum2Flux(AGNx$wave, AGNx$lum, z = z, H0 = H0, OmegaM = OmegaM,
+    if (!is.null(Xray)) {
+      Xflux = Lum2Flux(Xray$wave, Xray$lum, z = z, H0 = H0, OmegaM = OmegaM,
                        OmegaL = OmegaL, ref = ref, LumDist_Mpc = LumDist_Mpc)
       Xflux$flux = convert_wave2freq(Xflux$flux * .cgs_to_jansky, Xflux$wave)
       Flux = addspec(Flux$wave, Flux$flux, Xflux$wave, Xflux$flux, extrap = 0)
@@ -519,8 +587,8 @@ ProSpectSED = function(SFH = SFHfunc,
       Flux$flux = Flux$flux * Inoue14_IGM(Flux$wave, z, Inoue14_LAFcoef, Inoue14_DLAcoef)
     }
 
-    if (!is.null(AGNx)) {
-      Xflux = Lum2Flux(AGNx$wave, AGNx$lum, z = z, H0 = H0, OmegaM = OmegaM,
+    if (!is.null(Xray)) {
+      Xflux = Lum2Flux(Xray$wave, Xray$lum, z = z, H0 = H0, OmegaM = OmegaM,
                        OmegaL = OmegaL, ref = ref, LumDist_Mpc = LumDist_Mpc)
       Xflux$flux = convert_wave2freq(Xflux$flux * .cgs_to_jansky, Xflux$wave)
       Flux = addspec(Flux$wave, Flux$flux, Xflux$wave, Xflux$flux, extrap = 0)
@@ -530,9 +598,9 @@ ProSpectSED = function(SFH = SFHfunc,
   } else if (z <= 0 & !is.null(filtout)) {
     Flux = cbind(wave = Final$wave,
                  flux = Final$lum * .lsol_to_absolute)
-    if (!is.null(AGNx)) {
+    if (!is.null(Xray)) {
       Flux = addspec(Flux[, 'wave'], Flux[, 'flux'],
-                     AGNx$wave, AGNx$lum * .lsol_to_absolute, extrap = 0)
+                     Xray$wave, Xray$lum * .lsol_to_absolute, extrap = 0)
     }
     photom_out = photom_flux(Flux, outtype = 'magAB', filters = filtout)
     #photom_out = photom_lum(Final, z=0, outtype = 'magAB', filters = filtout) same as above, but redundant
@@ -541,8 +609,8 @@ ProSpectSED = function(SFH = SFHfunc,
     photom_out = NULL
   }
 
-  if (!is.null(AGNx)) {
-    Final = addspec(Final$wave, Final$lum, AGNx$wave, AGNx$lum, extrap = 0)
+  if (!is.null(Xray)) {
+    Final = addspec(Final$wave, Final$lum, Xray$wave, Xray$lum, extrap = 0)
     colnames(Final)[2] = 'lum'
   }
 
@@ -588,6 +656,14 @@ ProSpectSED = function(SFH = SFHfunc,
       cosmo = list(H0=H0, OmegaM=OmegaM, OmegaL=OmegaL)
     )
     if (!is.null(AGNx)) output$AGNx = AGNx
+    if (isTRUE(add_GALx)) {
+      output$GALx = GALx
+      output$GALxInfo = GALxInfo
+    }
+    if (!is.null(Xray)) {
+      if (!is.null(LumDist_Mpc)) output$cosmo$LumDist_Mpc = LumDist_Mpc
+      if (!missing(ref)) output$cosmo['ref'] = list(ref)
+    }
     class(output) = 'ProSpectSED'
     return(output)
   } else{
@@ -642,7 +718,7 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
   }
 
   if (n_xray > 0L) {
-    returnall = TRUE #The rest-frame AGNx component is needed for band integration.
+    returnall = TRUE #Rest-frame X-ray components are needed for band integration.
   } else if (Data$fit == 'optim' | Data$fit == 'cma') {
     returnall = FALSE #fastest first!
   } else if (Data$fit == 'check') {
@@ -936,8 +1012,16 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
 
   if (n_xray > 0L) {
     xray_sed = SEDout[['AGNx']]
+    if (!is.null(SEDout[['GALx']])) {
+      gal_sed = SEDout[['GALx']]
+      if (is.null(xray_sed)) {
+        xray_sed = gal_sed
+      } else {
+        xray_sed$lum = xray_sed$lum + gal_sed$lum
+      }
+    }
     if (is.null(xray_sed) || nrow(xray_sed) < 2L) {
-      stop('Data$xray requires a modelled AGNx component; enable add_AGNx in Data$arglist.', call. = FALSE)
+      stop('Data$xray requires an X-ray component; enable add_AGNx or add_GALx in Data$arglist.', call. = FALSE)
     }
     wave_order = order(xray_sed$wave)
     wave = xray_sed$wave[wave_order]
@@ -950,7 +1034,7 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
     # Fitted arguments precede fixed ones, as in the SED's ParmOff call.
     distance = sed_args[['LumDist_Mpc']]
     if (is.null(distance) && z > 0) {
-      cosmo = c(list(z = z), SEDout$cosmo)
+      cosmo = c(list(z = z), SEDout$cosmo[c('H0', 'OmegaM', 'OmegaL')])
       if ('ref' %in% names(sed_args)) {
         cosmo['ref'] = list(sed_args[['ref']])
       }
@@ -971,8 +1055,9 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
     outside = which(wave_lo < wave_min * (1 - tol) | wave_hi > wave_max * (1 + tol) |
                     wave_hi <= wave_min | wave_lo >= wave_max)
     if (length(outside)) {
+      component = if (is.null(SEDout[['AGNx']])) 'GALx' else 'AGNx'
       stop('Data$xray band(s) ', paste(outside, collapse = ', '),
-           ' extend outside the AGNx wavelength coverage at this redshift.', call. = FALSE)
+           ' extend outside the ', component, ' wavelength coverage at this redshift.', call. = FALSE)
     }
     wave_lo = pmax(wave_lo, wave_min)
     wave_hi = pmin(wave_hi, wave_max)
