@@ -249,30 +249,10 @@ Some more info on the required \option{Data} list inputs:
 
 \describe{
   \item{Data$flux}{
-Data.frame, required; 3/4 columns: filter [band name; photom mode only], cenwave [central wavelength, Ang; photom mode only], wave [wavelength, Ang; spectral mode only], flux [Jy], fluxerr [Jy]. Note when using in photom mode you need to provide 4 columns, and in spectral mode you need to provide 3 columns, the flux and flux error columns are required for both photom and spectral mode.
+Data.frame, required; 3/4 columns: filter [band name; photom mode only], cenwave [central wavelength, Ang; photom mode only], wave [wavelength, Ang; spectral mode only], flux [Jy], fluxerr [Jy]. Note when using in photom mode you need to provide 4 columns, and in spectral mode you need to provide 3 columns, the flux and flux error columns are required for both photom and spectral mode. X-ray measurements can be included as photometric bands with matching filters in \code{Data$filtout}; see the example for converting integrated energy fluxes to mean flux densities. Enable \code{add_AGNx}, \code{add_GALx}, or both to include X-ray emission. The model does not include X-ray absorption or upper limits.
 }
   \item{Data$photom}{
 Data.frame, required; 4 columns: filter [band name], cenwave [central wavelength, Ang], Ang; spectral mode only], flux [Jy], fluxerr [Jy]. This table should only be provided when \option{Data$mode} = 'both'.
-}
-  \item{Data$xray}{
-Data.frame, optional; one row per X-ray band, with finite numeric columns
-\code{emin} and \code{emax} (observed-frame keV, with \code{0 < emin < emax}),
-\code{flux} (integrated band energy flux in erg/s/cm\eqn{^2}), and \code{fluxerr}
-(positive uncertainty in the same units). Enable \code{add_AGNx} with an AGN
-model, \code{add_GALx}, or both. The model flux is
-the sum of the enabled rest-frame X-ray components integrated over the
-redshifted band and divided by
-\eqn{4\pi D_L^2}, where \eqn{D_L} is the luminosity distance. Each band must be
-fully covered by the model at the current redshift. Supply an explicit positive
-\code{LumDist_Mpc} if \code{z <= 0}. The observed upper band edge must not
-exceed \code{30 / (1 + z)} keV.
-
-The X-ray residuals supplement the usual photometric or spectral residuals
-without changing \code{Data$mode} or the fitting return format. For
-\code{Data$like = "chisq"}, the degree-of-freedom count includes all residuals
-when X-ray bands are supplied. A \code{NULL} or zero-row table adds no
-constraints. Fluxes should correspond to the unabsorbed model; X-ray absorption
-and upper limits are not modelled.
 }
   \item{Data$mode}{
 Character scalar; the mode of operation. Options are 'photom' or NULL (where the \option{Data$flux} represents broad band photometry); 'spec' (where the \option{Data$flux} represents spectral data),  or 'both' (where the \option{Data$flux} represents spectral data, and \option{Data$photom} represents broad band photometry). Basically this should not be used (left as NULL) when using the most typical broadband photometry mode of fitting data. Setting to 'both' allows us to combine both broadband data with spectral data in a subregion. If using in this mode users need to be careful of the flux calibration in the overlap regime, i.e. if your spectrum covers the r-band and you also provide r-band photometry, is the spectrum when put through \code{\link{photom_flux}} consistent with this. You often see offsets due to aperture corrections, so basically a warning to MAKE SURE YOUR DATA IS INTERNALLY CONSISTENT FIRST.
@@ -389,7 +369,7 @@ The 'optim' output returns just the log-posterior value (LP). \cr
 
 The 'LD' output returns the full structure required for \code{LaplacesDemon} and \code{LaplaceApproximation} and should be set as such when using those optimisers. \cr
 
-The 'check' output return all the outputs for \code{LaplacesDemon} and \code{LaplaceApproximation} but additionally the full output of \code{ProSpectSED} with \option{returnall}=TRUE set as list item 'SEDout', and the input \option{Data} object as list item 'Data'. If X-ray data are supplied, \code{Xray} contains the band edges in keV and the predicted integrated flux in erg/s/cm\eqn{^2}. In the last case of \option{Data$fit}='check' it will be returned with class 'ProSpectSEDlike', which allows you to create a quick diagnostic plot via the \code{plot} method.
+The 'check' output return all the outputs for \code{LaplacesDemon} and \code{LaplaceApproximation} but additionally the full output of \code{ProSpectSED} with \option{returnall}=TRUE set as list item 'SEDout', and the input \option{Data} object as list item 'Data'. Predicted X-ray photometry is included in \code{SEDout$Photom} alongside the other bands. In the last case of \option{Data$fit}='check' it will be returned with class 'ProSpectSEDlike', which allows you to create a quick diagnostic plot via the \code{plot} method.
 }
 
 \references{
@@ -445,10 +425,25 @@ plot(testSED)
 # Example band fluxes are placeholders, in erg/s/cm^2.
 xray_data = data.frame(emin = c(0.5, 2), emax = c(2, 10),
                        flux = c(1e-14, 2e-14), fluxerr = c(1e-15, 2e-15))
+h_keV_s = NISTunits::kNIST2010PlanckConstantInEVS / 1e3
+hc_keV_A = h_keV_s * NISTunits::kNIST2010speedOfLightInVacuum * 1e10
+delta_nu = (xray_data$emax - xray_data$emin) / h_keV_s
+xray_names = c('Xray_soft', 'Xray_hard')
+make_xray_filter = function(wave_lo, wave_hi) {
+  force(wave_lo)
+  force(wave_hi)
+  function(wave) ifelse(wave >= wave_lo & wave <= wave_hi, 1 / wave, 0)
+}
+xray_filtout = Map(make_xray_filter, hc_keV_A / xray_data$emax,
+                   hc_keV_A / xray_data$emin)
+photometry = data.frame(filter = filters, flux = testSED$Photom,
+                        fluxerr = pmax(abs(testSED$Photom) * 0.1, 1e-8))
+xray_photometry = data.frame(filter = xray_names,
+                             flux = xray_data$flux / (1e-23 * delta_nu),
+                             fluxerr = xray_data$fluxerr / (1e-23 * delta_nu))
 fitData = list(
-  flux = data.frame(filter = filters, flux = testSED$Photom,
-                    fluxerr = pmax(abs(testSED$Photom) * 0.1, 1e-8)),
-  xray = xray_data, filtout = filtout, SFH = SFHfunc,
+  flux = rbind(photometry, xray_photometry),
+  filtout = c(filtout, xray_filtout), SFH = SFHfunc,
   speclib = BC03lr, Dale = Dale_NormTot, AGN = AGN_UnOb_Sparse,
   arglist = list(AGNlum = 1e43, add_AGNx = TRUE),
   parm.names = c('AGN_alpha_ox', 'AGN_xray_gamma'), like = 'norm'
@@ -456,7 +451,7 @@ fitData = list(
 xfit = optim(c(-1.8, 1.8), ProSpectSEDlike, Data = fitData)
 fitData$fit = 'check'
 xcheck = ProSpectSEDlike(xfit$par, fitData)
-xcheck$Xray  # Predicted band fluxes
+xcheck$SEDout$Photom  # Predicted photometry in Jy, including X-ray bands
 xcheck$SEDout$AGNx  # Rest-frame X-ray spectrum
 }
 
