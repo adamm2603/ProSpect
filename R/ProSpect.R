@@ -700,26 +700,7 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
     Data$verbose = FALSE
   }
 
-  xray = Data[['xray']]
-  n_xray = 0L
-  if (!is.null(xray)) {
-    xray_cols = c('emin', 'emax', 'flux', 'fluxerr')
-    if (!is.data.frame(xray) || !all(xray_cols %in% names(xray)) ||
-        !all(vapply(xray_cols, function(col) {
-          values = xray[[col]]
-          is.numeric(values) && is.null(dim(values)) && all(is.finite(values))
-        }, logical(1)))) {
-      stop('Data$xray must be a data.frame with finite numeric emin, emax, flux and fluxerr columns.', call. = FALSE)
-    }
-    if (any(xray$emin <= 0 | xray$emax <= xray$emin | xray$fluxerr <= 0)) {
-      stop('Data$xray requires 0 < emin < emax and positive fluxerr for every band.', call. = FALSE)
-    }
-    n_xray = nrow(xray)
-  }
-
-  if (n_xray > 0L) {
-    returnall = TRUE #Rest-frame X-ray components are needed for band integration.
-  } else if (Data$fit == 'optim' | Data$fit == 'cma') {
+  if (Data$fit == 'optim' | Data$fit == 'cma') {
     returnall = FALSE #fastest first!
   } else if (Data$fit == 'check') {
     returnall = TRUE
@@ -910,9 +891,6 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
       list(Dale_M2L_func = Data$Dale_M2L_func),
       Data$arglist
     )
-    if (n_xray > 0L) {
-      sed_args[['returnall']] = TRUE
-    }
     SEDout = ParmOff::ParmOff(
       .func = ProSpectSED,
       .args = sed_args,
@@ -1010,76 +988,10 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
     }
   }
 
-  if (n_xray > 0L) {
-    xray_sed = SEDout[['AGNx']]
-    if (!is.null(SEDout[['GALx']])) {
-      gal_sed = SEDout[['GALx']]
-      if (is.null(xray_sed)) {
-        xray_sed = gal_sed
-      } else {
-        xray_sed$lum = xray_sed$lum + gal_sed$lum
-      }
-    }
-    if (is.null(xray_sed) || nrow(xray_sed) < 2L) {
-      stop('Data$xray requires an X-ray component; enable add_AGNx or add_GALx in Data$arglist.', call. = FALSE)
-    }
-    wave_order = order(xray_sed$wave)
-    wave = xray_sed$wave[wave_order]
-    lum = xray_sed$lum[wave_order]
-
-    z = SEDout$z
-    if (!is.numeric(z) || length(z) != 1L || !is.finite(z) || z <= -1) {
-      stop('Data$xray requires a finite redshift greater than -1.', call. = FALSE)
-    }
-    # Fitted arguments precede fixed ones, as in the SED's ParmOff call.
-    distance = sed_args[['LumDist_Mpc']]
-    if (is.null(distance) && z > 0) {
-      cosmo = c(list(z = z), SEDout$cosmo[c('H0', 'OmegaM', 'OmegaL')])
-      if ('ref' %in% names(sed_args)) {
-        cosmo['ref'] = list(sed_args[['ref']])
-      }
-      distance = do.call(celestial::cosdistLumDist, cosmo)
-    }
-    if (!is.numeric(distance) || length(distance) != 1L || !is.finite(distance) || distance <= 0) {
-      stop('Data$xray requires a positive luminosity distance; supply LumDist_Mpc if z <= 0.', call. = FALSE)
-    }
-
-    # Convert observed keV to rest-frame Angstrom; larger energies give shorter wavelengths.
-    hc_keV_ang = kNIST2010PlanckConstant * .c_to_mps * 1e7 /
-      NISTunits::kNIST2010electronVoltJouleRelationship
-    wave_lo = (hc_keV_ang / (1 + z)) / xray$emax
-    wave_hi = (hc_keV_ang / (1 + z)) / xray$emin
-    wave_min = wave[1L]
-    wave_max = wave[length(wave)]
-    tol = 8 * .Machine$double.eps
-    outside = which(wave_lo < wave_min * (1 - tol) | wave_hi > wave_max * (1 + tol) |
-                    wave_hi <= wave_min | wave_lo >= wave_max)
-    if (length(outside)) {
-      component = if (is.null(SEDout[['AGNx']])) 'GALx' else 'AGNx'
-      stop('Data$xray band(s) ', paste(outside, collapse = ', '),
-           ' extend outside the ', component, ' wavelength coverage at this redshift.', call. = FALSE)
-    }
-    wave_lo = pmax(wave_lo, wave_min)
-    wave_hi = pmin(wave_hi, wave_max)
-    lum_at = stats::approxfun(wave, lum, ties = 'ordered')
-    band_lum = vapply(seq_len(n_xray), function(i) {
-      inside = wave > wave_lo[i] & wave < wave_hi[i]
-      band_wave = c(wave_lo[i], wave[inside], wave_hi[i])
-      band_density = c(lum_at(wave_lo[i]), lum[inside], lum_at(wave_hi[i]))
-      sum(diff(band_wave) * (band_density[-1L] + band_density[-length(band_density)]) / 2)
-    }, numeric(1))
-    # Integrating over rest wavelengths cancels the flux-density (1 + z) factor.
-    band_flux = band_lum * .lsol_to_erg / (4 * pi * (distance * .mpc_to_cm)^2)
-    cutsig = c(cutsig, (xray$flux - band_flux) / xray$fluxerr)
-  }
-
   if (Data$like == 'norm') {
     LL = sum(dnorm(x = cutsig, mean=0, sd=scat_scale, log = TRUE), na.rm = TRUE)
   } else if (Data$like == 'chisq') {
-    LL = dchisq(sum(cutsig ^ 2),
-                df = if (n_xray > 0L) length(cutsig) - length(parm) else
-                  length(Data$filtout) - length(parm),
-                log = TRUE)
+    LL = dchisq(sum(cutsig ^ 2), df = length(Data$filtout) - length(parm), log = TRUE)
   } else if (Data$like == 'st') {
     vardata = var(cutsig, na.rm = TRUE)
     dof = 2 * vardata / (vardata - 1)
@@ -1139,10 +1051,6 @@ ProSpectSEDlike = function(parm = c(8, 9, 10, 10, 0, -0.5, 0.2), Data) {
       SEDout = SEDout,
       Data = Data
     )
-    if (n_xray > 0L) {
-      output$Xray = data.frame(emin = xray$emin, emax = xray$emax,
-                               flux = band_flux)
-    }
     class(output) = 'ProSpectSEDlike'
     return(output)
   } else{
