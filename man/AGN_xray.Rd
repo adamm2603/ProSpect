@@ -6,7 +6,7 @@ Generate a rest-frame AGN X-ray power law normalised at 2 keV, with no
 explicit viewing-angle dependence or attenuation.
 }
 \usage{
-AGN_xray(AGN_SED = NULL, alpha_ox = NULL, L2keV = NULL, gamma = 1.8,
+AGN_xray(AGN_SED = NULL, alpha_ox = -1.8, L2keV = NULL, gamma = 1.8,
   energy_range = c(0.1, 30), n = 1000)
 }
 \arguments{
