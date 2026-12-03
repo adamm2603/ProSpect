@@ -103,8 +103,9 @@ proportional to \eqn{E^{-\Gamma}}. The default is \code{1.8}.
 }
   \item{add_GALx}{
 Logical; include the combined host HMXB and LMXB X-ray spectra using the
-Yang et al. (2022) relation. Requires \code{SMstar = TRUE} and an SFH with
-age-binned formed mass and metallicity. The 100 Myr SFR is taken from
+Yang et al. (2022) relation. Automatically sets \code{SMstar = TRUE} for the SFH,
+even if \code{SMstar = FALSE} is supplied. Requires an SFH with age-binned formed
+mass and metallicity and an available stellar mass. The 100 Myr SFR is taken from
 \code{Stars$SFRburst}. Metallicity is the formed-mass-weighted mean over the
 last 100 Myr, assuming mass is uniformly distributed within each age bin.
 The LMXB age is the formed-mass-weighted mean stellar age, an approximation to
@@ -258,7 +259,7 @@ Data.frame, optional; one row per X-ray band, with finite numeric columns
 \code{emin} and \code{emax} (observed-frame keV, with \code{0 < emin < emax}),
 \code{flux} (integrated band energy flux in erg/s/cm\eqn{^2}), and \code{fluxerr}
 (positive uncertainty in the same units). Enable \code{add_AGNx} with an AGN
-model, \code{add_GALx} with \code{SMstar = TRUE}, or both. The model flux is
+model, \code{add_GALx}, or both. The model flux is
 the sum of the enabled rest-frame X-ray components integrated over the
 redshifted band and divided by
 \eqn{4\pi D_L^2}, where \eqn{D_L} is the luminosity distance. Each band must be
