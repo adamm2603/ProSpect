@@ -22,14 +22,14 @@ Object of class 'ProSpectSED'.
 }
   \item{xlim}{
 Numeric vector; wavelength limits in Angstrom. When omitted, the default
-range is expanded to include the AGN X-ray component if present. For flux
-plots the component's wavelengths are redshifted; supplied limits are used
+range is expanded to include the AGN and galaxy X-ray components if present. For flux
+plots the components' wavelengths are redshifted; supplied limits are used
 unchanged.
 }
   \item{ylim}{
 Numeric vector; length 1/2, y limits. Default 'auto' generally chooses a sensible range.
-For luminosity plots with an X-ray component, the automatic upper limit is based
-on the other components, so the X-ray curve may extend above the plot.
+For plots with X-ray components, the automatic limits include their positive
+values and the total spectrum in the X-ray range.
 }
   \item{xlab}{
 Character scalar; x label.
@@ -55,9 +55,11 @@ Passed to \code{magplot} or \code{plot}.
 }
 \details{
 A simple plot for quick visualisation of \code{\link{ProSpectSED}} or \code{\link{ProSpectSEDlike}}.
-The luminosity plot draws and labels the AGN X-ray component separately when
-present. The flux plot labels its inclusion in the total spectrum; it does not
-draw a separate X-ray flux curve.
+The luminosity and flux plots draw and label the AGN and combined galaxy X-ray
+components separately when present, in addition to the total spectrum.
+Component fluxes are computed from the stored luminosities and cosmology when
+plotting. Older saved SED objects may not retain an explicitly supplied distance
+or cosmology reference; regenerate them for accurate component flux curves.
 }
 \value{
 Side effect is to create the plot.
