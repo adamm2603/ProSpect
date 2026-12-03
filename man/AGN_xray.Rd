@@ -40,3 +40,6 @@ A data frame with \code{wave} (rest-frame wavelength in Angstrom) and
 \examples{
 AGN_xray(L2keV = 1e26, n = 10)
 }
+\author{
+Adam Marshall
+}
