@@ -124,7 +124,7 @@ Numeric scalar; photon index for the LMXB spectrum. Default \code{1.56}.
 }
 
   \item{filtout}{
-Object; required. Pass in the photometric filters directly (either matrices of functions). If \code{filters} is a vector of filter names, this can be achieved efficiently with a command like: filtout=foreach(i = filters)\%do\%{getfilt(i)} or filtout=foreach(i = filters)\%do\%{approxfun(getfilt(i))}, where the latter will be faster (see \code{\link{getfilt}}).
+Object; required. Pass in the photometric filters directly (either matrices or functions). If \code{filters} is a vector of filter names, this can be achieved with \code{lapply(filters, getfilt)} or \code{lapply(filters, function(i) approxfun(getfilt(i)))}, where the latter will be faster (see \code{\link{getfilt}}).
 }
   \item{filters}{
 Character vector; names of filters to use. See \code{\link{filters}} for options. Default 'all' selects all filters, 'GAMA' returns just the classic GAMA survey filters. Can also be a list of matrices or functions to pass into \code{\link{bandpass}}. This creates increasingly faster code, but requires more user effort.
@@ -305,7 +305,7 @@ Object, optional; matching angle-averaged AGN library passed to
 a non-NULL \code{Data$AGN_anav} takes precedence. See \option{AGN_anav}.
 }
   \item{Data$filtout}{
-List; required. Pass in the photometric filters directly. If \code{filters} is a vector of filter names, this can be achieved efficiently with a command like: filtout=foreach(i = filters)\%do\%{getfilt(i)} or filtout=foreach(i = filters)\%do\%{approxfun(getfilt(i))}, where the latter will be faster (see \code{\link{getfilt}}).
+List; required. Pass in the photometric filters directly. If \code{filters} is a vector of filter names, this can be achieved with \code{lapply(filters, getfilt)} or \code{lapply(filters, function(i) approxfun(getfilt(i)))}, where the latter will be faster (see \code{\link{getfilt}}).
 }
   \item{Data$fit}{
 Character scalar, required; one of 'optim', 'LD' or 'check'. See Value for full information on what is output in each case. If missing it is set to 'optim'.
