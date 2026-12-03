@@ -143,7 +143,7 @@ SKIRTOR_anav_interp = function(lum = 1e+44, ct = 40, rm = 60, ta = 1, p = 1, q =
 
 }
 
-AGN_xray = function(AGN_SED = NULL, alpha_ox = -1.8, L2keV = NULL, gamma = 1.8,
+AGN_xray = function(AGN_SED = NULL, alpha_ox = NULL, L2keV = NULL, gamma = 1.8,
                     energy_range = c(0.1, 30), n = 1000){
   if(!is.null(alpha_ox) && !is.null(L2keV)){
     stop('Supply only one of alpha_ox and L2keV.', call. = FALSE)
